@@ -1,18 +1,19 @@
 package com.example.biblioteca.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
+
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "livros")
-
 public class Livro {
 
-    //padrão obrigatório para JPA
     public Livro() {
         this.reservado = false;
     }
 
-    //c todos os campos
     public Livro(Long id, boolean reservado, String titulo, String autor, int ano, int edicao) {
         this.id = id;
         this.reservado = reservado;
@@ -34,7 +35,8 @@ public class Livro {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, columnDefinition = "boolean default false") //como um campo da classe vai virar um coluna no BD
+    /** Campo de apoio (não persistido) para o front/service preencher */
+    @Transient
     private boolean reservado;
 
     @Column(nullable = false, length = 100)
@@ -49,58 +51,34 @@ public class Livro {
     @Column(nullable = false)
     private int edicao;
 
-    @OneToOne
-    private Reserva reserva;
+    /** Histórico; manter LAZY e fora do JSON para evitar recursão e lazy-load acidental */
+    @JsonIgnore
+    @OneToMany(mappedBy = "livro", fetch = FetchType.LAZY)
+    private List<Reserva> reservas = new ArrayList<>();
 
-    public Long getId() {
-        return id;
-    }
+    // getters/setters
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
+    /** NÃO tocar na coleção LAZY aqui para não estourar 500 */
+    public boolean isReservado() { return reservado; }
+    public void setReservado(boolean reservado) { this.reservado = reservado; }
 
-    public boolean isReservado() {
-        return reservado;
-    }
+    public String getTitulo() { return titulo; }
+    public void setTitulo(String titulo) { this.titulo = titulo; }
 
-    public void setReservado(boolean reservado) {
-        this.reservado = reservado;
-    }
+    public String getAutor() { return autor; }
+    public void setAutor(String autor) { this.autor = autor; }
 
-    public String getTitulo() {
-        return titulo;
-    }
+    public int getAno() { return ano; }
+    public void setAno(int ano) { this.ano = ano; }
 
-    public void setTitulo(String titulo) {
-        this.titulo = titulo;
-    }
+    public int getEdicao() { return edicao; }
+    public void setEdicao(int edicao) { this.edicao = edicao; }
 
-    public String getAutor() {
-        return autor;
-    }
+    public List<Reserva> getReservas() { return reservas; }
+    public void setReservas(List<Reserva> reservas) { this.reservas = reservas; }
 
-    public void setAutor(String autor) {
-        this.autor = autor;
-    }
-
-    public int getAno() {
-        return ano;
-    }
-
-    public void setAno(int ano) {
-        this.ano = ano;
-    }
-
-    public int getEdicao() {
-        return edicao;
-    }
-
-    public void setEdicao(int edicao) {
-        this.edicao = edicao;
-    }
-
-    //criado esse metodo para facilitar a depuração no console e verificar como os dados estao se comportando
     @Override
     public String toString() {
         return "Livro{" +
@@ -111,9 +89,5 @@ public class Livro {
                 ", edicao=" + edicao +
                 ", reservado=" + reservado +
                 '}';
-    }
-
-    public void setReserva(Object o) {
-
     }
 }

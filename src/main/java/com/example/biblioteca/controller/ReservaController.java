@@ -1,5 +1,6 @@
 package com.example.biblioteca.controller;
 
+import com.example.biblioteca.dto.ReservaCriadaDTO;
 import com.example.biblioteca.dto.ReservaDTO;
 import com.example.biblioteca.model.Reserva;
 import com.example.biblioteca.service.ReservaService;
@@ -19,21 +20,26 @@ public class ReservaController {
     private ReservaService reservaService;
 
     @PostMapping
-    public ResponseEntity<Reserva> criarReserva(@RequestBody ReservaDTO reservaDTO) {
-        Reserva reserva = reservaService.criarReserva(reservaDTO);
+    public ResponseEntity<ReservaCriadaDTO> criarReserva(@RequestBody ReservaDTO reservaDTO) {
+        Reserva r = reservaService.criarReserva(reservaDTO);
 
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}")
-                .buildAndExpand(reserva.getId())
+                .buildAndExpand(r.getId())
                 .toUri();
 
-        return ResponseEntity.created(location).body(reserva);
+        ReservaCriadaDTO dto = new ReservaCriadaDTO(
+                r.getId(),
+                r.getLivro().getId(),
+                r.getPessoa().getId(),
+                r.getDataIni() != null ? r.getDataIni().toString() : null
+        );
+        return ResponseEntity.created(location).body(dto);
     }
 
     @GetMapping
     public ResponseEntity<List<Reserva>> listarTodasReservas() {
-        List<Reserva> reservas = reservaService.listarTodasReservas();
-        return ResponseEntity.ok(reservas);
+        return ResponseEntity.ok(reservaService.listarTodasReservas());
     }
 
     @GetMapping("/{id}")
@@ -45,25 +51,23 @@ public class ReservaController {
 
     @GetMapping("/livro/{livroId}")
     public ResponseEntity<Reserva> buscarReservaPorLivroId(@PathVariable Long livroId) {
-        Reserva reserva = reservaService.buscarReservaPorLivroId(livroId);
-        if (reserva == null) {
-            return ResponseEntity.notFound().build();
-        }
-        return ResponseEntity.ok(reserva);
+        Reserva r = reservaService.buscarReservaPorLivroId(livroId);
+        return (r == null) ? ResponseEntity.notFound().build() : ResponseEntity.ok(r);
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Reserva> atualizarReserva(
-            @PathVariable Long id,
-            @RequestBody ReservaDTO reservaDTO) {
-
-        Reserva reserva = reservaService.atualizarReserva(id, reservaDTO);
-        return ResponseEntity.ok(reserva);
+    public ResponseEntity<Reserva> atualizarReserva(@PathVariable Long id, @RequestBody ReservaDTO dto) {
+        return ResponseEntity.ok(reservaService.atualizarReserva(id, dto));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> cancelarReserva(@PathVariable Long id) {
         reservaService.cancelarReserva(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/{id}/devolver")
+    public ResponseEntity<Reserva> devolver(@PathVariable Long id) {
+        return ResponseEntity.ok(reservaService.devolver(id));
     }
 }

@@ -8,8 +8,10 @@ import com.example.biblioteca.repository.LivroRepository;
 import com.example.biblioteca.repository.PessoaRepository;
 import com.example.biblioteca.repository.ReservaRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -18,43 +20,42 @@ import java.util.Optional;
 @Service
 public class ReservaService {
 
-    @Autowired
-    private ReservaRepository reservaRepository;
-
-    @Autowired
-    private LivroRepository livroRepository;
-
-    @Autowired
-    private PessoaRepository pessoaRepository;
+    @Autowired private ReservaRepository reservaRepository;
+    @Autowired private LivroRepository livroRepository;
+    @Autowired private PessoaRepository pessoaRepository;
 
     @Transactional
-    public Reserva criarReserva(ReservaDTO reservaDTO) {
-        Optional<Livro> livroOptional = livroRepository.findById(reservaDTO.getLivroId());
-        Optional<Pessoa> pessoaOptional = pessoaRepository.findById(reservaDTO.getPessoaId());
+    public Reserva criarReserva(ReservaDTO dto) {
+        Livro livro = livroRepository.findById(dto.getLivroId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Livro não encontrado: " + dto.getLivroId()));
 
-        if (livroOptional.isEmpty()) {
-            throw new RuntimeException("Livro não encontrado com ID: " + reservaDTO.getLivroId());
-        }
-        if (pessoaOptional.isEmpty()) {
-            throw new RuntimeException("Pessoa não encontrada com ID: " + reservaDTO.getPessoaId());
-        }
+        Pessoa pessoa = pessoaRepository.findById(dto.getPessoaId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Pessoa não encontrada: " + dto.getPessoaId()));
 
-        Livro livro = livroOptional.get();
-        Pessoa pessoa = pessoaOptional.get();
-
-        if (livro.isReservado()) {
-            throw new RuntimeException("Livro já está reservado");
+        // 1) Livro já possui reserva ABERTA?
+        if (reservaRepository.findByLivroIdAndDataFimIsNull(livro.getId()).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Esse livro já foi reservado!");
         }
 
-        Reserva reserva = new Reserva();
-        reserva.setLivro(livro);
-        reserva.setPessoa(pessoa);
-        reserva.setDataIni(LocalDateTime.now());
+        // 2) (Regra opcional) Pessoa já possui alguma reserva ABERTA?
+        if (reservaRepository.existsByPessoaIdAndDataFimIsNull(pessoa.getId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Você já possui uma reserva em aberto.");
+        }
 
+        // 3) Cria uma NOVA reserva (não reutiliza linha antiga)
+        Reserva r = new Reserva();
+        r.setLivro(livro);
+        r.setPessoa(pessoa);
+        r.setDataIni(LocalDateTime.now());
+        r.setDataFim(null); // aberta
+
+        // apenas para refletir no payload (campo transient do Livro)
         livro.setReservado(true);
-        livro.setReserva(reserva);
 
-        return reservaRepository.save(reserva);
+        return reservaRepository.save(r);
     }
 
     public List<Reserva> listarTodasReservas() {
@@ -65,50 +66,58 @@ public class ReservaService {
         return reservaRepository.findById(id);
     }
 
+    // Se sua UI espera “reserva aberta do livro”, é melhor usar a consulta com data_fim IS NULL.
     public Reserva buscarReservaPorLivroId(Long livroId) {
-        return reservaRepository.findByLivroId(livroId);
+        return reservaRepository.findByLivroIdAndDataFimIsNull(livroId).orElse(null);
     }
 
     @Transactional
-    public Reserva atualizarReserva(Long id, ReservaDTO reservaDTO) {
-        Optional<Reserva> reservaOptional = reservaRepository.findById(id);
-        if (reservaOptional.isEmpty()) {
-            throw new RuntimeException("Reserva não encontrada com ID: " + id);
+    public Reserva atualizarReserva(Long id, ReservaDTO dto) {
+        Reserva r = reservaRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Reserva não encontrada: " + id));
+
+        if (dto.getLivroId() != null) {
+            Livro livro = livroRepository.findById(dto.getLivroId())
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND, "Livro não encontrado: " + dto.getLivroId()));
+            r.setLivro(livro);
         }
 
-        Reserva reserva = reservaOptional.get();
-
-        if (reservaDTO.getLivroId() != null) {
-            Optional<Livro> livroOptional = livroRepository.findById(reservaDTO.getLivroId());
-            if (livroOptional.isPresent()) {
-                reserva.setLivro(livroOptional.get());
-            }
+        if (dto.getPessoaId() != null) {
+            Pessoa pessoa = pessoaRepository.findById(dto.getPessoaId())
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND, "Pessoa não encontrada: " + dto.getPessoaId()));
+            r.setPessoa(pessoa);
         }
 
-        if (reservaDTO.getPessoaId() != null) {
-            Optional<Pessoa> pessoaOptional = pessoaRepository.findById(reservaDTO.getPessoaId());
-            if (pessoaOptional.isPresent()) {
-                reserva.setPessoa(pessoaOptional.get());
-            }
-        }
-
-        return reservaRepository.save(reserva);
+        return reservaRepository.save(r);
     }
 
     @Transactional
     public void cancelarReserva(Long id) {
-        Optional<Reserva> reservaOptional = reservaRepository.findById(id);
-        if (reservaOptional.isEmpty()) {
-            throw new RuntimeException("Reserva não encontrada com ID: " + id);
+        Reserva r = reservaRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Reserva não encontrada: " + id));
+
+        // cancelar = remover a linha (histórico não mantido)
+        reservaRepository.delete(r);
+    }
+
+    @Transactional
+    public Reserva devolver(Long id) {
+        Reserva r = reservaRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Reserva não encontrada: " + id));
+
+        // devolver = fechar a reserva (mantém histórico)
+        r.setDataFim(LocalDateTime.now());
+
+        // apenas refletir no payload (campo transient)
+        if (r.getLivro() != null) {
+            r.getLivro().setReservado(false);
         }
 
-        Reserva reserva = reservaOptional.get();
-        Livro livro = reserva.getLivro();
-
-        livro.setReservado(false);
-        livro.setReserva(null);
-        livroRepository.save(livro);
-
-        reservaRepository.delete(reserva);
+        return reservaRepository.save(r);
     }
 }
